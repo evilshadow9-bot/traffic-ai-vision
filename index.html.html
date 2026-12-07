@@ -1,0 +1,2301 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Traffic AI Vision V4 — Smart Traffic &amp; Thai ANPR</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-app: #0b1120;
+      --bg-panel: #111827;
+      --bg-card: #1e293b;
+      --bg-hover: #283548;
+      --border: #334155;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #06b6d4;
+      --accent-soft: rgba(6, 182, 212, 0.14);
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #6366f1;
+      --sidebar-w: 68px;
+      --sidebar-open: 236px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Sarabun', 'Noto Sans Thai', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-size: 13.5px;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    /* Expand-on-Hover Sidebar */
+    .app-layout {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: var(--sidebar-w);
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      z-index: 50;
+      transition: width 0.22s ease;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sidebar:hover {
+      width: var(--sidebar-open);
+      box-shadow: 6px 0 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-box {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #06b6d4, #3b82f6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 15px;
+      color: #fff;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .sidebar:hover .brand-text { opacity: 1; }
+    .brand-title { font-weight: 700; font-size: 14px; letter-spacing: 0.4px; }
+    .brand-sub { font-size: 10.5px; color: var(--accent); }
+
+    .nav-list {
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      font-family: inherit;
+      font-size: 13px;
+      transition: all 0.15s ease;
+    }
+
+    .nav-item:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+
+    .nav-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(6, 182, 212, 0.35);
+      font-weight: 600;
+    }
+
+    .nav-ico {
+      width: 22px;
+      min-width: 22px;
+      text-align: center;
+      font-size: 16px;
+    }
+
+    .nav-label {
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+
+    .sidebar:hover .nav-label { opacity: 1; }
+
+    .sidebar-footer {
+      padding: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    /* Main Content */
+    .main-wrap {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      min-height: 60px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .topbar-left h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .topbar-left p {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover { background: var(--bg-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #042f2e; border-color: var(--accent); }
+    .btn-primary:hover { background: #22d3ee; }
+    .btn-success { background: var(--emerald); color: #022c22; border-color: var(--emerald); }
+    .btn-success:hover { background: #34d399; }
+    .btn-danger { background: var(--rose); color: #fff; border-color: var(--rose); }
+    .btn-danger:hover { background: #fb7185; }
+    .btn-amber { background: var(--amber); color: #1c1917; border-color: var(--amber); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .status-pill.warn {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+
+    .content-area {
+      padding: 16px 20px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* KPI Row */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .kpi-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--accent);
+    }
+
+    /* Tab Panels */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Live Camera Workspace */
+    .live-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.85fr) minmax(280px, 1fr);
+      gap: 14px;
+    }
+
+    .stage-wrap {
+      position: relative;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .stage-wrap video,
+    .stage-wrap img,
+    .stage-wrap canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .stage-placeholder {
+      text-align: center;
+      color: var(--text-muted);
+      padding: 20px;
+      z-index: 2;
+    }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .toggle-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .chip-btn.on {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .live-feed-log {
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .feed-item {
+      background: var(--bg-card);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+
+    .feed-item.alert { border-left-color: var(--rose); }
+    .feed-item.watch { border-left-color: var(--amber); }
+
+    /* Compact 12.5px Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    tr:hover td { background: rgba(30, 41, 59, 0.55); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+    .badge-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .badge-danger { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+    .badge-info { background: rgba(6, 182, 212, 0.16); color: #22d3ee; }
+
+    /* Evidence Gallery */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+
+    .ev-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ev-thumb {
+      height: 148px;
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .ev-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .ev-body {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    /* Forms & Settings */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .input, .select {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+
+    .chart-box {
+      height: 260px;
+      position: relative;
+    }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      z-index: 99;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      display: none;
+    }
+
+    @media (max-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .live-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 680px) {
+      .topbar {
+        position: static;
+        padding: 12px 14px;
+      }
+      .topbar-left h1 { font-size: 14.5px; }
+      .topbar-left p { font-size: 11px; }
+      .topbar-actions { width: 100%; gap: 6px; }
+      .topbar-actions .btn { padding: 6px 10px; font-size: 11.5px; }
+      .content-area { padding: 12px 12px 84px; gap: 12px; }
+      .kpi-card { padding: 10px 12px; }
+      .kpi-value { font-size: 18px; }
+      .sidebar {
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: 62px;
+        flex-direction: row;
+        border-right: none;
+        border-top: 1px solid var(--border);
+        background: #0f172a;
+      }
+      .sidebar:hover { width: 100%; box-shadow: none; }
+      .brand-box, .sidebar-footer { display: none; }
+      .nav-list {
+        flex-direction: row;
+        padding: 4px 4px;
+        justify-content: space-around;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+      }
+      .nav-item {
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px 2px;
+        font-size: 10px;
+        align-items: center;
+        justify-content: center;
+        flex: 1;
+        min-width: 0;
+      }
+      .nav-label {
+        opacity: 1;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 10px;
+      }
+      .main-wrap { margin-left: 0; padding-bottom: 68px; }
+      .toast {
+        left: 12px;
+        right: 12px;
+        bottom: 72px;
+        text-align: center;
+      }
+    }
+
+    @media print {
+      .sidebar, .topbar-actions, .control-bar, .filter-bar, .no-print { display: none !important; }
+      .main-wrap { margin-left: 0 !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .card, .kpi-card { background: #fff !important; border: 1px solid #ccc !important; color: #000 !important; }
+      th, td { color: #000 !important; border-color: #ccc !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Expand-on-Hover Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-box">
+        <div class="brand-icon">AI</div>
+        <div class="brand-text">
+          <span class="brand-title">TRAFFIC AI VISION</span>
+          <span class="brand-sub">SMART TRAFFIC &amp; ANPR V4</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="live">
+          <span class="nav-ico">📹</span>
+          <span class="nav-label">สด</span>
+        </button>
+        <button class="nav-item" data-tab="plates">
+          <span class="nav-ico">🚘</span>
+          <span class="nav-label">ทะเบียนรถ</span>
+        </button>
+        <button class="nav-item" data-tab="events">
+          <span class="nav-ico">📸</span>
+          <span class="nav-label">หลักฐาน</span>
+        </button>
+        <button class="nav-item" data-tab="stats">
+          <span class="nav-ico">📊</span>
+          <span class="nav-label">สถิติ &amp; PDF</span>
+        </button>
+        <button class="nav-item" data-tab="rules">
+          <span class="nav-ico">⚙️</span>
+          <span class="nav-label">ตั้งค่า</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span id="sidebarSheetName">Google Sheets Sync</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      
+      <div id="gasBridgeBar" style="background:#0f172a;border-bottom:1px solid #334155;padding:8px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;">
+        <span style="color:#22d3ee;font-weight:700;">🔗 GAS Web App URL:</span>
+        <input id="gasUrlInput" class="input" style="flex:1;min-width:210px;padding:5px 8px;font-size:11.5px;" placeholder="วางลิงก์ https://script.google.com/macros/s/.../exec">
+        <button id="btnSaveGasUrl" class="btn btn-primary btn-sm">เชื่อมต่อ Sheet</button>
+      </div>
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1>TRAFFIC AI VISION — SMART TRAFFIC &amp; THAI ANPR • V4</h1>
+          <p>ตรวจจับรถ 6 ประเภท • อ่านป้ายทะเบียนไทย (Gemini ANPR) • เฝ้าระวังทะเบียนเป้าหมาย • บันทึกหลักฐานลง Google Sheets &amp; Drive</p>
+        </div>
+        <div class="topbar-actions">
+          <span id="dbStatusPill" class="status-pill">กำลังเชื่อมต่อ Sheet...</span>
+          <button id="btnCameraLive" class="btn">📷 กล้องสด</button>
+          <label for="photoFileInput" class="btn btn-primary" style="cursor:pointer;">📸 ถ่ายภาพ (มือถือ)</label>
+          <input id="photoFileInput" type="file" accept="image/*" capture="environment" style="display:none;">
+          <label for="videoFileInput" class="btn" style="cursor:pointer;">🎞️ วิเคราะห์คลิป</label>
+          <input id="videoFileInput" type="file" accept="video/*" style="display:none;">
+          <button id="btnStartAI" class="btn btn-success">▶ Start AI</button>
+          <button id="btnStopAI" class="btn btn-danger" disabled>⏹ Stop</button>
+        </div>
+      </header>
+
+      <main class="content-area">
+        <!-- 4 KPI Summary Cards -->
+        <section class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">OBJECTS IN FRAME</span>
+            <span id="kpiObjects" class="kpi-value">0</span>
+            <span id="kpiObjectsSub" class="kpi-sub">รอเปิดกล้องหรือคลิปวิดีโอ</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">PLATES DETECTED (ANPR)</span>
+            <span id="kpiPlates" class="kpi-value">0</span>
+            <span id="kpiPlatesSub" class="kpi-sub">Gemini Vision ANPR</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">CROSSED • V85 SPEED</span>
+            <span id="kpiCrossed" class="kpi-value">0 • 0 km/h</span>
+            <span id="kpiCrossedSub" class="kpi-sub">บันทึกอัตโนมัติลง Google Sheets</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">ALERTS • AI FPS</span>
+            <span id="kpiAlerts" class="kpi-value">0 • 0 FPS</span>
+            <span id="kpiAlertsSub" class="kpi-sub">สถานะระบบ: พร้อมใช้งาน</span>
+          </div>
+        </section>
+
+        <!-- TAB 1: LIVE CAMERA FEED -->
+        <section id="tab-live" class="tab-panel active">
+          <div class="live-grid">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">🎥 LIVE TRAFFIC CAMERA FEED</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button id="btnCaptureANPR" class="btn btn-amber btn-sm">🔍 อ่านป้ายทะเบียนตอนนี้ (ANPR)</button>
+                  <button id="btnManualSnap" class="btn btn-primary btn-sm">📸 แคปหลักฐานลง Sheet</button>
+                </div>
+              </div>
+
+              <div class="stage-wrap" id="stageWrap">
+                <video id="videoEl" playsinline muted></video>
+                <img id="photoEl" alt="Captured Frame" style="display:none;">
+                <canvas id="overlayCanvas"></canvas>
+                <div id="stagePlaceholder" class="stage-placeholder">
+                  <div style="font-size:32px;margin-bottom:8px;">🚦</div>
+                  <div style="font-weight:700;margin-bottom:4px;">มือถือใน GAS กด "📸 ถ่ายภาพ (มือถือ)" หรือ "🎞️ วิเคราะห์คลิป" ได้ทันที</div>
+                  <div style="font-size:12px;">จากนั้นกด <b>Start AI</b> เพื่อเริ่มตรวจจับรถ วัดความเร็ว และอ่านป้ายทะเบียน</div>
+                </div>
+              </div>
+
+              <div class="control-bar">
+                <div class="toggle-group">
+                  <select id="cameraSelect" class="select" style="padding:4px 8px;font-size:11.5px;max-width:190px;" title="เลือกอุปกรณ์กล้อง"><option value="">กล้องอัตโนมัติ (Auto)</option></select>
+                  <button id="togFacing" class="chip-btn on">กล้องหลัง</button>
+                  <button id="togTrails" class="chip-btn on">เส้นทาง</button>
+                  <button id="togHeatmap" class="chip-btn">Heatmap</button>
+                  <button id="togSound" class="chip-btn on">เสียงเตือน</button>
+                  <button id="togCalibrate" class="chip-btn">ปรับจุดโซน</button>
+                </div>
+                <div id="engineStatusText" style="font-size:11.5px;color:var(--text-muted);">
+                  TF.js COCO-SSD • โซนวัดความเร็วพร้อมใช้งาน
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">⚡ ฟีดตรวจจับล่าสุด (Real-time)</div>
+                <button id="btnSyncNow" class="btn btn-sm">☁️ ซิงก์ลง Sheet</button>
+              </div>
+              <div id="liveFeedList" class="live-feed-log">
+                <div style="color:var(--text-muted);font-size:12px;">ยังไม่มีรายการตรวจจับในรอบนี้</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: ANPR PLATES & WATCHLIST -->
+        <section id="tab-plates" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🎯 ทะเบียนเป้าหมาย / เฝ้าระวัง (Watchlist)</div>
+            </div>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label>เลขทะเบียนรถ (เช่น 1กข 1234)</label>
+                <input id="watchPlateInput" class="input" placeholder="ระบุเลขทะเบียนที่ต้องการเฝ้าระวัง">
+              </div>
+              <div class="field">
+                <label>ประเภทการแจ้งเตือน</label>
+                <select id="watchCatInput" class="select">
+                  <option value="เฝ้าระวัง">เฝ้าระวัง</option>
+                  <option value="ห้ามเข้า">ห้ามเข้า</option>
+                  <option value="VIP">VIP</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>หมายเหตุ</label>
+                <input id="watchNoteInput" class="input" placeholder="เหตุผลหรือคำสั่งปฏิบัติ">
+              </div>
+              <div class="field" style="justify-content:flex-end;">
+                <button id="btnAddWatch" class="btn btn-primary">+ เพิ่มทะเบียนเป้าหมาย</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>เลขทะเบียน</th>
+                    <th>หมวดหมู่</th>
+                    <th>หมายเหตุ</th>
+                    <th>วันที่บันทึก</th>
+                    <th>จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="watchlistTableBody">
+                  <tr><td colspan="5" style="color:var(--text-muted);">ยังไม่มีข้อมูลทะเบียนเฝ้าระวัง</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🚘 ประวัติป้ายทะเบียนที่ AI อ่านได้ (ANPR_Plates)</div>
+              <button id="btnExportPlatesCsv" class="btn btn-sm">⬇ ดาวน์โหลด CSV</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>เวลา</th>
+                    <th>เลขทะเบียน</th>
+                    <th>จังหวัด</th>
+                    <th>ประเภทรถ</th>
+                    <th>ความเร็ว (km/h)</th>
+                    <th>สถานะเฝ้าระวัง</th>
+                    <th>ความมั่นใจ</th>
+                    <th>ภาพหลักฐาน</th>
+                  </tr>
+                </thead>
+                <tbody id="platesTableBody">
+                  <tr><td colspan="8" style="color:var(--text-muted);">ยังไม่มีประวัติการอ่านป้ายทะเบียน</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: AUTO-SNAPSHOT EVIDENCE GALLERY -->
+        <section id="tab-events" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📸 AUTO-SNAPSHOT EVIDENCE GALLERY</div>
+              <div style="display:flex;gap:8px;">
+                <button id="btnExportEventsCsv" class="btn btn-sm">⬇ CSV เหตุการณ์</button>
+                <button id="btnClearEvents" class="btn btn-danger btn-sm">🗑️ ล้างรายการ</button>
+              </div>
+            </div>
+
+            <div class="filter-bar" id="eventFilterBar">
+              <button class="chip-btn on" data-cat="ทั้งหมด">ทั้งหมด</button>
+              <button class="chip-btn" data-cat="เฝ้าระวัง">เฝ้าระวัง</button>
+              <button class="chip-btn" data-cat="เร็วเกิน">เร็วเกิน</button>
+              <button class="chip-btn" data-cat="ย้อนศร">ย้อนศร</button>
+              <button class="chip-btn" data-cat="จอดแช่">จอดแช่</button>
+              <button class="chip-btn" data-cat="เบี่ยงชนคน">เบี่ยงชนคน</button>
+            </div>
+
+            <div id="evidenceGallery" class="gallery-grid">
+              <div style="color:var(--text-muted);font-size:12.5px;">ยังไม่มีภาพหลักฐานที่บันทึกไว้</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: ANALYTICS & PDF REPORT -->
+        <section id="tab-stats" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📊 สรุปสถิติจราจร &amp; ส่งออกรายงาน</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">
+                <button id="btnPrintPdf" class="btn btn-primary btn-sm">🖨️ พิมพ์ / บันทึก PDF</button>
+                <button id="btnExportLogsCsv" class="btn btn-sm">⬇ ดาวน์โหลด CSV (Traffic_Logs)</button>
+                <button id="btnRefreshData" class="btn btn-sm">🔄 โหลดข้อมูลล่าสุด</button>
+              </div>
+            </div>
+
+            <div class="charts-grid">
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-title" style="margin-bottom:10px;">สัดส่วนยานพาหนะแยกตามประเภท</div>
+                <div class="chart-box"><canvas id="chartVehicleTypes"></canvas></div>
+              </div>
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-title" style="margin-bottom:10px;">การกระจายความเร็วล่าสุด (km/h)</div>
+                <div class="chart-box"><canvas id="chartSpeedTrend"></canvas></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📋 บันทึกการจราจรล่าสุด (Traffic_Logs)</div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>เวลา</th>
+                    <th>Track ID</th>
+                    <th>ประเภทรถ</th>
+                    <th>ความเร็ว (km/h)</th>
+                    <th>ทิศทาง</th>
+                    <th>ทะเบียน</th>
+                    <th>สถานะแจ้งเตือน</th>
+                    <th>โหมด</th>
+                  </tr>
+                </thead>
+                <tbody id="logsTableBody">
+                  <tr><td colspan="8" style="color:var(--text-muted);">ยังไม่มีข้อมูลบันทึกการจราจร</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SMART RULES, CALIBRATION & API SETTINGS -->
+        <section id="tab-rules" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">⚙️ กฎอัจฉริยะและการปรับเทียบพื้นที่ (Smart Rules &amp; Calibration)</div>
+              <button id="btnSaveSettings" class="btn btn-primary btn-sm">💾 บันทึกการตั้งค่าลง Sheet</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>จำกัดความเร็วสูงสุด (km/h)</label>
+                <input id="setSpeedLimit" type="number" class="input" value="60">
+              </div>
+              <div class="field">
+                <label>ระยะทางจริงของโซนวัดความเร็ว (เมตร)</label>
+                <input id="setZoneLength" type="number" class="input" value="25">
+              </div>
+              <div class="field">
+                <label>เกณฑ์จอดแช่ (วินาที)</label>
+                <input id="setLoiterSec" type="number" class="input" value="10">
+              </div>
+              <div class="field">
+                <label>ทิศทางเดินรถที่ถูกต้อง (ตรวจจับย้อนศร)</label>
+                <select id="setExpectedDir" class="select">
+                  <option value="ANY">ไม่จำกัดทิศทาง</option>
+                  <option value="DOWN">วิ่งลงล่าง (เข้าหากล้อง)</option>
+                  <option value="UP">วิ่งขึ้นบน (ออกจากกล้อง)</option>
+                  <option value="RIGHT">วิ่งไปทางขวา</option>
+                  <option value="LEFT">วิ่งไปทางซ้าย</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Google Drive Folder ID (เก็บภาพหลักฐาน)</label>
+                <input id="setDriveFolder" class="input" placeholder="เว้นว่างเพื่อสร้างโฟลเดอร์อัตโนมัติ">
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🤖 ตั้งค่า Gemini Vision API Key (สำหรับอ่านป้ายทะเบียนไทย ANPR)</div>
+              <span id="geminiKeyBadge" class="badge badge-warn">ยังไม่ได้ตั้งค่า Key</span>
+            </div>
+            <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+              ระบบใช้โมเดลหลัก <b>gemini-3.5-flash-lite</b> พร้อมระบบสลับโมเดลสำรองอัตโนมัติ โดยเก็บ API Key อย่างปลอดภัยไว้ใน PropertiesService ของ Google Apps Script
+            </p>
+            <div class="form-grid">
+              <div class="field">
+                <label>Gemini API Key</label>
+                <input id="geminiApiKeyInput" type="password" class="input" placeholder="AIza...">
+              </div>
+              <div class="field" style="justify-content:flex-end;flex-direction:row;align-items:flex-end;gap:8px;">
+                <button id="btnSaveApiKey" class="btn btn-success">🔐 บันทึก API Key</button>
+                <button id="btnClearApiKey" class="btn btn-danger">ล้าง Key</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toastEl" class="toast"></div>
+
+  <script>
+(function () {
+  'use strict';
+  const STORAGE_KEY = 'TRAFFIC_AI_GAS_URL';
+  function getGasUrl() {
+    const inp = document.getElementById('gasUrlInput');
+    return (inp && inp.value.trim()) || localStorage.getItem(STORAGE_KEY) || '';
+  }
+  async function callGasApi(action, payload) {
+    const url = getGasUrl();
+    if (!url) throw new Error('กรุณาวางลิงก์ GAS Web App URL ด้านบนแล้วกด "เชื่อมต่อ Sheet"');
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: action, payload: payload })
+    });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch (e) { throw new Error('GAS ตอบกลับไม่ถูกต้อง (ตรวจสอบสิทธิ์ Deploy: ทุกคน / Anyone)'); }
+  }
+  function createRunner() {
+    let okCb = null;
+    let errCb = null;
+    const runner = {
+      withSuccessHandler: function (fn) { okCb = fn; return runner; },
+      withFailureHandler: function (fn) { errCb = fn; return runner; }
+    };
+    const methods = [
+      'getAppBootstrap', 'saveTrafficBatch', 'saveEvidenceEvent', 'runGeminiANPR',
+      'addWatchlistItem', 'deleteWatchlistItem', 'clearAllEvidenceEvents',
+      'saveSettings', 'saveGeminiApiKey', 'exportReportCsv'
+    ];
+    for (let i = 0; i < methods.length; i++) {
+      (function (m) {
+        const apiName = m === 'getAppBootstrap' ? 'bootstrap' : m;
+        runner[m] = function (arg) {
+          callGasApi(apiName, arg)
+            .then(function (data) { if (okCb) okCb(data); })
+            .catch(function (err) { if (errCb) errCb(err); });
+        };
+      })(methods[i]);
+    }
+    return runner;
+  }
+  window.google = {
+    script: {
+      run: new Proxy({}, {
+        get: function (_t, prop) {
+          const r = createRunner();
+          return r[prop];
+        }
+      })
+    }
+  };
+  function initBridgeBar() {
+    const inp = document.getElementById('gasUrlInput');
+    const btn = document.getElementById('btnSaveGasUrl');
+    const saved = localStorage.getItem(STORAGE_KEY) || '';
+    if (inp && saved) inp.value = saved;
+    if (btn) {
+      btn.addEventListener('click', function () {
+        const v = inp ? inp.value.trim() : '';
+        if (!v) return;
+        localStorage.setItem(STORAGE_KEY, v);
+        location.reload();
+      });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBridgeBar);
+  else initBridgeBar();
+})();
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  const STATE = {
+    model: null,
+    isRunning: false,
+    sourceMode: 'กล้องสด',
+    facingMode: 'environment',
+    stream: null,
+    rafId: null,
+    showTrails: true,
+    showHeatmap: false,
+    soundOn: true,
+    calibrateMode: false,
+    activeEventFilter: 'ทั้งหมด',
+    dragPointIdx: -1,
+    calPoints: [
+      [0.15, 0.45],
+      [0.85, 0.45],
+      [0.95, 0.88],
+      [0.05, 0.88]
+    ],
+    settings: {
+      speed_limit_kmh: '60',
+      zone_length_m: '25',
+      loiter_seconds: '10',
+      expected_direction: 'ANY',
+      drive_folder_id: ''
+    },
+    logs: [],
+    plates: [],
+    watchlist: [],
+    events: [],
+    pendingLogs: [],
+    tracks: {},
+    nextTrackId: 1,
+    heatPoints: [],
+    lastFrameTs: 0,
+    fps: 0,
+    objectsInFrame: 0,
+    sessionAlerts: 0,
+    charts: { types: null, speed: null }
+  };
+
+  const CLASS_MAP = {
+    car: 'รถยนต์',
+    motorcycle: 'รถจักรยานยนต์',
+    bus: 'รถบัส',
+    truck: 'รถบรรทุก',
+    bicycle: 'จักรยาน',
+    person: 'คนเดินเท้า'
+  };
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function onId(id, evt, handler) {
+    const node = el(id);
+    if (node) node.addEventListener(evt, handler);
+  }
+
+  function setText(id, val) {
+    const node = el(id);
+    if (node) node.textContent = String(val);
+  }
+
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function showToast(msg) {
+    const t = el('toastEl');
+    if (!t) return;
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function () {
+      t.style.display = 'none';
+    }, 3200);
+  }
+
+  function playBeep(freq) {
+    if (!STATE.soundOn) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq || 880;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.14);
+    } catch (e) {
+      // ignore audio block
+    }
+  }
+
+  function nowTimeStr() {
+    const d = new Date();
+    const pad = function (n) { return n < 10 ? '0' + n : String(n); };
+    return (
+      d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
+    );
+  }
+
+  function pushLiveFeed(text, level) {
+    const list = el('liveFeedList');
+    if (!list) return;
+    if (list.children.length === 1 && list.children[0].textContent.indexOf('ยังไม่มีรายการ') !== -1) {
+      list.innerHTML = '';
+    }
+    const div = document.createElement('div');
+    div.className = 'feed-item' + (level ? ' ' + level : '');
+    div.innerHTML =
+      '<div style="font-weight:700;">' + escapeHtml(text) + '</div>' +
+      '<div style="font-size:11px;color:#94a3b8;margin-top:2px;">' + escapeHtml(nowTimeStr()) + '</div>';
+    list.insertBefore(div, list.firstChild);
+    while (list.children.length > 40) {
+      list.removeChild(list.lastChild);
+    }
+  }
+
+  function switchTab(tabName) {
+    try {
+      const btns = document.querySelectorAll('.nav-item');
+      for (let i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', btns[i].getAttribute('data-tab') === tabName);
+      }
+      const panels = document.querySelectorAll('.tab-panel');
+      for (let j = 0; j < panels.length; j++) {
+        panels[j].classList.toggle('active', panels[j].id === 'tab-' + tabName);
+      }
+      if (tabName === 'stats') renderCharts();
+    } catch (e) {
+      console.error('switchTab error:', e);
+    }
+  }
+
+  function updateKPIs() {
+    const speeds = STATE.logs
+      .map(function (r) { return Number(r.Speed_KMH); })
+      .filter(function (n) { return !isNaN(n) && n > 0; })
+      .sort(function (a, b) { return a - b; });
+    const v85 = speeds.length > 0 ? Math.round(speeds[Math.min(speeds.length - 1, Math.floor(speeds.length * 0.85))]) : 0;
+
+    setText('kpiObjects', STATE.objectsInFrame);
+    setText('kpiObjectsSub', STATE.isRunning ? 'กำลังตรวจจับ (' + STATE.sourceMode + ')' : 'หยุดพักการตรวจจับ');
+    setText('kpiPlates', STATE.plates.length);
+    setText('kpiCrossed', STATE.logs.length + ' • ' + v85 + ' km/h');
+    setText('kpiAlerts', STATE.events.length + ' • ' + Math.round(STATE.fps) + ' FPS');
+  }
+
+  function renderWatchlist() {
+    const tbody = el('watchlistTableBody');
+    if (!tbody) return;
+    if (!STATE.watchlist.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="color:#94a3b8;">ยังไม่มีข้อมูลทะเบียนเฝ้าระวัง</td></tr>';
+      return;
+    }
+    const html = [];
+    for (let i = 0; i < STATE.watchlist.length; i++) {
+      const w = STATE.watchlist[i];
+      const badgeCls = w.Category === 'ห้ามเข้า' ? 'badge-danger' : (w.Category === 'VIP' ? 'badge-ok' : 'badge-warn');
+      html.push(
+        '<tr>' +
+        '<td><b>' + escapeHtml(w.Plate_Number) + '</b></td>' +
+        '<td><span class="badge ' + badgeCls + '">' + escapeHtml(w.Category) + '</span></td>' +
+        '<td>' + escapeHtml(w.Note || '-') + '</td>' +
+        '<td>' + escapeHtml(w.Created_At || '-') + '</td>' +
+        '<td><button class="btn btn-danger btn-sm" onclick="window.__APP.removeWatch(\'' + escapeHtml(w.Watch_ID) + '\')">ลบ</button></td>' +
+        '</tr>'
+      );
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderPlates() {
+    const tbody = el('platesTableBody');
+    if (!tbody) return;
+    if (!STATE.plates.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;">ยังไม่มีประวัติการอ่านป้ายทะเบียน</td></tr>';
+      return;
+    }
+    const html = [];
+    for (let i = 0; i < STATE.plates.length; i++) {
+      const p = STATE.plates[i];
+      const isMatch = p.Watchlist_Match && p.Watchlist_Match !== 'ปกติ';
+      const linkHtml = p.Image_URL
+        ? '<a href="' + escapeHtml(p.Image_URL) + '" target="_blank" style="color:#22d3ee;">ดูภาพ</a>'
+        : '-';
+      html.push(
+        '<tr>' +
+        '<td>' + escapeHtml(p.Timestamp) + '</td>' +
+        '<td><b>' + escapeHtml(p.Plate_Number) + '</b></td>' +
+        '<td>' + escapeHtml(p.Province || '-') + '</td>' +
+        '<td>' + escapeHtml(p.Vehicle_Type || '-') + '</td>' +
+        '<td>' + escapeHtml(p.Speed_KMH || 0) + '</td>' +
+        '<td><span class="badge ' + (isMatch ? 'badge-danger' : 'badge-ok') + '">' + escapeHtml(p.Watchlist_Match || 'ปกติ') + '</span></td>' +
+        '<td>' + escapeHtml(p.Confidence || '-') + '</td>' +
+        '<td>' + linkHtml + '</td>' +
+        '</tr>'
+      );
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderEvents() {
+    const grid = el('evidenceGallery');
+    if (!grid) return;
+    const filtered = STATE.events.filter(function (ev) {
+      return STATE.activeEventFilter === 'ทั้งหมด' || ev.Category === STATE.activeEventFilter;
+    });
+    if (!filtered.length) {
+      grid.innerHTML = '<div style="color:#94a3b8;font-size:12.5px;">ไม่พบภาพหลักฐานในหมวดหมู่นี้</div>';
+      return;
+    }
+    const html = [];
+    for (let i = 0; i < filtered.length; i++) {
+      const ev = filtered[i];
+      const imgTag = ev.Image_URL
+        ? '<img src="' + escapeHtml(ev.Image_URL) + '" alt="Evidence" loading="lazy">'
+        : '<div style="color:#64748b;font-size:12px;">ไม่มีภาพแนบ</div>';
+      const dlBtn = ev.Image_URL
+        ? '<a href="' + escapeHtml(ev.Image_URL) + '" target="_blank" download="' + escapeHtml(ev.Event_ID) + '.jpg" class="btn btn-sm" style="text-decoration:none;">⬇ บันทึกรูปหลักฐาน (.jpg)</a>'
+        : '';
+      html.push(
+        '<div class="ev-card">' +
+          '<div class="ev-thumb">' + imgTag + '</div>' +
+          '<div class="ev-body">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+              '<span class="badge badge-danger">' + escapeHtml(ev.Category) + '</span>' +
+              '<span style="color:#94a3b8;font-size:11px;">' + escapeHtml(ev.Timestamp) + '</span>' +
+            '</div>' +
+            '<div style="font-weight:700;">' + escapeHtml(ev.Title) + '</div>' +
+            '<div style="color:#cbd5e1;font-size:11.5px;">รถ: ' + escapeHtml(ev.Vehicle_Type) +
+              (ev.Track_ID ? ' #' + escapeHtml(ev.Track_ID) : '') +
+              ' • ความเร็ว: ' + escapeHtml(ev.Speed_KMH || 0) + ' km/h' +
+              (ev.Plate_Number ? ' • ทะเบียน: ' + escapeHtml(ev.Plate_Number) : '') +
+            '</div>' +
+            '<div style="margin-top:4px;">' + dlBtn + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    grid.innerHTML = html.join('');
+  }
+
+  function renderLogsTable() {
+    const tbody = el('logsTableBody');
+    if (!tbody) return;
+    if (!STATE.logs.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;">ยังไม่มีข้อมูลบันทึกการจราจร</td></tr>';
+      return;
+    }
+    const html = [];
+    const maxShow = Math.min(STATE.logs.length, 150);
+    for (let i = 0; i < maxShow; i++) {
+      const r = STATE.logs[i];
+      const isAlert = r.Alert_Type && r.Alert_Type !== 'ปกติ';
+      html.push(
+        '<tr>' +
+        '<td>' + escapeHtml(r.Timestamp) + '</td>' +
+        '<td>#' + escapeHtml(r.Track_ID || '-') + '</td>' +
+        '<td>' + escapeHtml(r.Vehicle_Type) + '</td>' +
+        '<td><b>' + escapeHtml(r.Speed_KMH || 0) + '</b></td>' +
+        '<td>' + escapeHtml(r.Direction || '-') + '</td>' +
+        '<td>' + escapeHtml(r.Plate_Text || '-') + '</td>' +
+        '<td><span class="badge ' + (isAlert ? 'badge-danger' : 'badge-ok') + '">' + escapeHtml(r.Alert_Type || 'ปกติ') + '</span></td>' +
+        '<td>' + escapeHtml(r.Source_Mode || '-') + '</td>' +
+        '</tr>'
+      );
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderCharts() {
+    if (typeof Chart === 'undefined') return;
+    try {
+      const typeCounts = {};
+      for (let i = 0; i < STATE.logs.length; i++) {
+        const vt = STATE.logs[i].Vehicle_Type || 'อื่นๆ';
+        typeCounts[vt] = (typeCounts[vt] || 0) + 1;
+      }
+      const labels = Object.keys(typeCounts);
+      const dataVals = labels.map(function (k) { return typeCounts[k]; });
+
+      const c1 = el('chartVehicleTypes');
+      if (c1) {
+        if (STATE.charts.types) STATE.charts.types.destroy();
+        STATE.charts.types = new Chart(c1.getContext('2d'), {
+          type: 'doughnut',
+          data: {
+            labels: labels.length ? labels : ['ยังไม่มีข้อมูล'],
+            datasets: [{
+              data: dataVals.length ? dataVals : [1],
+              backgroundColor: ['#06b6d4', '#10b981', '#f59e0b', '#6366f1', '#f43f5e', '#8b5cf6']
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1' } } }
+          }
+        });
+      }
+
+      const recentSpeeds = STATE.logs.slice(0, 25).reverse();
+      const c2 = el('chartSpeedTrend');
+      if (c2) {
+        if (STATE.charts.speed) STATE.charts.speed.destroy();
+        STATE.charts.speed = new Chart(c2.getContext('2d'), {
+          type: 'line',
+          data: {
+            labels: recentSpeeds.map(function (r) { return '#' + (r.Track_ID || ''); }),
+            datasets: [{
+              label: 'ความเร็ว (km/h)',
+              data: recentSpeeds.map(function (r) { return Number(r.Speed_KMH || 0); }),
+              borderColor: '#06b6d4',
+              backgroundColor: 'rgba(6,182,212,0.18)',
+              fill: true,
+              tension: 0.3
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { ticks: { color: '#94a3b8' } },
+              y: { ticks: { color: '#94a3b8' }, beginAtZero: true }
+            },
+            plugins: { legend: { labels: { color: '#cbd5e1' } } }
+          }
+        });
+      }
+    } catch (e) {
+      console.error('renderCharts error:', e);
+    }
+  }
+
+  function applySettingsToForm() {
+    const s = STATE.settings;
+    if (el('setSpeedLimit')) el('setSpeedLimit').value = s.speed_limit_kmh || '60';
+    if (el('setZoneLength')) el('setZoneLength').value = s.zone_length_m || '25';
+    if (el('setLoiterSec')) el('setLoiterSec').value = s.loiter_seconds || '10';
+    if (el('setExpectedDir')) el('setExpectedDir').value = s.expected_direction || 'ANY';
+    if (el('setDriveFolder')) el('setDriveFolder').value = s.drive_folder_id || '';
+    if (s.calibration_points) {
+      try {
+        const pts = JSON.parse(s.calibration_points);
+        if (Array.isArray(pts) && pts.length === 4) STATE.calPoints = pts;
+      } catch (e) {
+        // keep default
+      }
+    }
+  }
+
+  function loadBootstrap() {
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      setText('dbStatusPill', 'โหมดพรีวิว (ไม่เชื่อมต่อ GAS)');
+      return;
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.ok) {
+          setText('dbStatusPill', 'เชื่อมต่อ Sheet ล้มเหลว');
+          showToast('โหลดข้อมูลไม่สำเร็จ: ' + (res && res.error ? res.error : 'Unknown'));
+          return;
+        }
+        const d = res.data;
+        STATE.settings = d.settings || STATE.settings;
+        STATE.logs = d.logs || [];
+        STATE.plates = d.plates || [];
+        STATE.watchlist = d.watchlist || [];
+        STATE.events = d.events || [];
+
+        setText('dbStatusPill', 'เชื่อมต่อ Google Sheets แล้ว');
+        setText('sidebarSheetName', d.sheetName || 'Google Sheets');
+        const keyBadge = el('geminiKeyBadge');
+        if (keyBadge) {
+          keyBadge.textContent = d.hasGeminiKey ? 'เชื่อมต่อ Gemini ANPR แล้ว' : 'ยังไม่ได้ตั้งค่า Key';
+          keyBadge.className = 'badge ' + (d.hasGeminiKey ? 'badge-ok' : 'badge-warn');
+        }
+
+        applySettingsToForm();
+        updateKPIs();
+        renderWatchlist();
+        renderPlates();
+        renderEvents();
+        renderLogsTable();
+      })
+      .withFailureHandler(function (err) {
+        setText('dbStatusPill', 'ขาดการเชื่อมต่อ');
+        showToast('Error: ' + err.message);
+      })
+      .getAppBootstrap();
+  }
+
+  /* =========================================================
+   * CAMERA, VIDEO UPLOAD & REAL-TIME AI TRACKING ENGINE
+   * ========================================================= */
+
+  function stopStream() {
+    if (STATE.stream) {
+      const tracks = STATE.stream.getTracks();
+      for (let i = 0; i < tracks.length; i++) tracks[i].stop();
+      STATE.stream = null;
+    }
+  }
+
+  async function refreshCameraList(selectedId) {
+    const sel = el('cameraSelect');
+    if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter(function (d) { return d.kind === 'videoinput'; });
+      const prev = selectedId || sel.value || '';
+      const opts = ['<option value="">กล้องอัตโนมัติ (Auto)</option>'];
+      for (let i = 0; i < cams.length; i++) {
+        const label = cams[i].label || ('กล้องตัวที่ ' + (i + 1));
+        const isSel = prev && cams[i].deviceId === prev ? ' selected' : '';
+        opts.push('<option value="' + escapeHtml(cams[i].deviceId) + '"' + isSel + '>' + escapeHtml(label) + '</option>');
+      }
+      sel.innerHTML = opts.join('');
+      return cams;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async function startCamera() {
+    stopStream();
+    STATE.sourceMode = 'กล้องสด';
+    const video = el('videoEl');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง (ต้องเปิดผ่าน HTTPS หรือ Chrome/Safari รุ่นล่าสุด)');
+      return;
+    }
+
+    const sel = el('cameraSelect');
+    const chosenId = sel && sel.value ? sel.value : '';
+
+    // สร้างลำดับการลองเปิดกล้องแบบ Fallback ป้องกัน Requested device not found บน PC/โน้ตบุ๊ก
+    const attempts = [];
+    if (chosenId) {
+      attempts.push({ video: { deviceId: { exact: chosenId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      attempts.push({ video: { deviceId: { exact: chosenId } }, audio: false });
+    } else {
+      attempts.push({ video: { facingMode: { ideal: STATE.facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      attempts.push({ video: { facingMode: { ideal: STATE.facingMode === 'environment' ? 'user' : 'environment' } }, audio: false });
+    }
+    attempts.push({ video: true, audio: false });
+
+    let stream = null;
+    let lastErr = null;
+    for (let i = 0; i < attempts.length; i++) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+        if (stream) break;
+      } catch (err) {
+        lastErr = err;
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+          break;
+        }
+      }
+    }
+
+    // Fallback สุดท้าย: ค้นหา deviceId จาก enumerateDevices โดยตรง
+    if (!stream && (!lastErr || (lastErr.name !== 'NotAllowedError' && lastErr.name !== 'PermissionDeniedError'))) {
+      const cams = await refreshCameraList('');
+      for (let c = 0; c < cams.length; c++) {
+        if (!cams[c].deviceId) continue;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cams[c].deviceId } }, audio: false });
+          if (stream) break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+    }
+
+    if (stream) {
+      STATE.stream = stream;
+      if (el('photoEl')) el('photoEl').style.display = 'none';
+      video.style.display = 'block';
+      video.srcObject = stream;
+      try {
+        await video.play();
+      } catch (e) {
+        // ignore autoplay warning
+      }
+      if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+      const activeTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
+      const activeId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : '';
+      await refreshCameraList(activeId);
+      setText('engineStatusText', 'เปิดกล้องพร้อมใช้งาน (' + (activeTrack ? activeTrack.label || 'Webcam' : 'Camera') + ')');
+      showToast('เปิดกล้องเรียบร้อยแล้ว กด Start AI เพื่อเริ่มตรวจจับ');
+      return;
+    }
+
+    const errName = lastErr ? lastErr.name : '';
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      showToast('ไม่พบอุปกรณ์กล้องบนเครื่องนี้ (กรุณาเสียบเว็บแคม หรือใช้ปุ่ม "วิเคราะห์คลิปวิดีโอ" แทน)');
+      setText('engineStatusText', 'ไม่พบกล้อง — ตรวจสอบสายกล้อง / Windows Privacy หรืออัปโหลดคลิปวิดีโอแทน');
+    } else if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      const inIframe = window.top !== window.self;
+      if (inIframe) {
+        showToast('Google Apps Script บล็อกกล้องสดใน iframe — กรุณาใช้ปุ่ม "📸 ถ่ายภาพ (มือถือ)" หรือเปิดผ่านหน้า mobile_live.html (GitHub Pages)');
+        setText('engineStatusText', 'GAS iframe บล็อกกล้องสด — ใช้ "📸 ถ่ายภาพ (มือถือ)" / "🎞️ วิเคราะห์คลิป" หรือเปิดผ่าน GitHub Pages');
+      } else {
+        showToast('เบราว์เซอร์บล็อกสิทธิ์กล้อง กรุณากดไอคอนข้าง URL แล้วอนุญาตกล้อง (Allow Camera)');
+        setText('engineStatusText', 'ถูกปฏิเสธสิทธิ์กล้อง — กรุณาอนุญาตสิทธิ์กล้องในเบราว์เซอร์');
+      }
+    } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+      showToast('กล้องถูกใช้งานโดยโปรแกรมอื่นอยู่ (เช่น Zoom/LINE/OBS) กรุณาปิดโปรแกรมนั้นก่อน');
+    } else {
+      showToast('เปิดกล้องไม่สำเร็จ: ' + (lastErr ? lastErr.message : 'ไม่ทราบสาเหตุ'));
+    }
+  }
+
+  function handleVideoUpload(evt) {
+    const file = evt.target.files && evt.target.files[0];
+    if (!file) return;
+    stopStream();
+    STATE.sourceMode = 'คลิปวิดีโอ';
+    const video = el('videoEl');
+    const objUrl = URL.createObjectURL(file);
+    if (el('photoEl')) el('photoEl').style.display = 'none';
+    video.style.display = 'block';
+    video.srcObject = null;
+    video.src = objUrl;
+    video.loop = true;
+    video.play();
+    if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+    showToast('โหลดคลิปวิดีโอแล้ว กด Start AI เพื่อวิเคราะห์');
+  }
+
+  function captureFrameBase64() {
+    const video = el('videoEl');
+    const photo = el('photoEl');
+    const overlay = el('overlayCanvas');
+    const hasPhoto = photo && photo.style.display !== 'none' && photo.naturalWidth > 0;
+    const hasVideo = video && video.style.display !== 'none' && video.readyState >= 2;
+    if (!hasPhoto && !hasVideo) return null;
+    const tmp = document.createElement('canvas');
+    if (hasPhoto) {
+      const scale = Math.min(1, 1280 / (photo.naturalWidth || 1280));
+      tmp.width = Math.round(photo.naturalWidth * scale);
+      tmp.height = Math.round(photo.naturalHeight * scale);
+      const ctx = tmp.getContext('2d');
+      ctx.drawImage(photo, 0, 0, tmp.width, tmp.height);
+    } else {
+      tmp.width = video.videoWidth || 640;
+      tmp.height = video.videoHeight || 360;
+      const ctx = tmp.getContext('2d');
+      ctx.drawImage(video, 0, 0, tmp.width, tmp.height);
+    }
+    if (overlay && overlay.width > 0) {
+      tmp.getContext('2d').drawImage(overlay, 0, 0, tmp.width, tmp.height);
+    }
+    return tmp.toDataURL('image/jpeg', 0.8);
+  }
+
+  async function handleMobilePhotoCapture(evt) {
+    const file = evt.target.files && evt.target.files[0];
+    if (!file) return;
+    stopAI();
+    stopStream();
+    STATE.sourceMode = 'กล้องมือถือ';
+    const video = el('videoEl');
+    const photo = el('photoEl');
+    if (video) video.style.display = 'none';
+    if (!photo) return;
+    const objUrl = URL.createObjectURL(file);
+    photo.onload = async function () {
+      photo.style.display = 'block';
+      if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+      setText('engineStatusText', 'กำลังวิเคราะห์ภาพจากกล้องมือถือด้วย AI...');
+      showToast('กำลังตรวจจับรถในภาพ...');
+      try {
+        if (!STATE.model) {
+          STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        }
+        const preds = await STATE.model.detect(photo);
+        const w = photo.naturalWidth || 640;
+        const h = photo.naturalHeight || 480;
+        const valid = preds.filter(function (p) { return CLASS_MAP[p.class] && p.score >= 0.35; });
+        STATE.objectsInFrame = valid.length;
+        const matched = valid.map(function (det, idx) {
+          return {
+            det: det,
+            inZone: true,
+            track: {
+              id: String(STATE.nextTrackId + idx),
+              cls: CLASS_MAP[det.class],
+              speedKmh: 0,
+              trail: []
+            }
+          };
+        });
+        STATE.nextTrackId += valid.length;
+        drawOverlay(matched, w, h);
+        updateKPIs();
+        setText('engineStatusText', 'ตรวจพบรถ/วัตถุ ' + valid.length + ' รายการ — กด "อ่านป้ายทะเบียนตอนนี้ (ANPR)" ได้เลย');
+        showToast('ตรวจพบ ' + valid.length + ' รายการ กดปุ่มอ่านป้ายทะเบียน (ANPR) เพื่ออ่านทะเบียน');
+      } catch (e) {
+        showToast('วิเคราะห์ภาพไม่สำเร็จ: ' + e.message);
+      }
+    };
+    photo.src = objUrl;
+  }
+
+  function isInsideCalZone(nx, ny) {
+    const poly = STATE.calPoints;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      const intersect = ((yi > ny) !== (yj > ny)) && (nx < ((xj - xi) * (ny - yi)) / ((yj - yi) || 0.0001) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function triggerAutoEvidence(category, title, vehicleType, trackId, speedKmh) {
+    playBeep(category === 'เฝ้าระวัง' ? 1120 : 780);
+    pushLiveFeed('⚠️ ' + title + ' (' + speedKmh + ' km/h)', 'alert');
+    const imgBase64 = captureFrameBase64();
+    if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (res && res.ok && res.data) {
+          STATE.events.unshift(res.data);
+          renderEvents();
+          updateKPIs();
+        }
+      })
+      .saveEvidenceEvent({
+        category: category,
+        title: title,
+        vehicleType: vehicleType,
+        trackId: trackId,
+        speedKmh: speedKmh,
+        imageBase64: imgBase64
+      });
+  }
+
+  function flushPendingLogs() {
+    if (!STATE.pendingLogs.length) return;
+    const batch = STATE.pendingLogs.splice(0, STATE.pendingLogs.length);
+    if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+    google.script.run
+      .withSuccessHandler(function () {
+        showToast('ซิงก์ข้อมูลจราจร ' + batch.length + ' รายการลง Google Sheets แล้ว');
+      })
+      .saveTrafficBatch(batch);
+  }
+
+  function processDetections(preds, w, h) {
+    const now = performance.now();
+    const dt = STATE.lastFrameTs ? Math.max((now - STATE.lastFrameTs) / 1000, 0.03) : 0.1;
+    STATE.lastFrameTs = now;
+    STATE.fps = STATE.fps * 0.8 + (1 / dt) * 0.2;
+
+    const valid = [];
+    for (let i = 0; i < preds.length; i++) {
+      const p = preds[i];
+      if (CLASS_MAP[p.class] && p.score >= 0.42) {
+        valid.push(p);
+      }
+    }
+    STATE.objectsInFrame = valid.length;
+
+    const speedLimit = Number(STATE.settings.speed_limit_kmh || 60);
+    const zoneMeters = Number(STATE.settings.zone_length_m || 25);
+    const loiterSec = Number(STATE.settings.loiter_seconds || 10);
+    const expectedDir = STATE.settings.expected_direction || 'ANY';
+
+    // ประมาณความสูงโซนเป็นพิกเซลเพื่อแปลงเป็น เมตร/พิกเซล
+    const zoneTopY = Math.min(STATE.calPoints[0][1], STATE.calPoints[1][1]) * h;
+    const zoneBotY = Math.max(STATE.calPoints[2][1], STATE.calPoints[3][1]) * h;
+    const zonePixelSpan = Math.max(zoneBotY - zoneTopY, h * 0.25);
+    const metersPerPx = zoneMeters / zonePixelSpan;
+
+    const activeIds = {};
+    const matched = [];
+
+    for (let v = 0; v < valid.length; v++) {
+      const det = valid[v];
+      const cx = det.bbox[0] + det.bbox[2] / 2;
+      const cy = det.bbox[1] + det.bbox[3] / 2;
+      const thaiClass = CLASS_MAP[det.class];
+
+      let bestId = null;
+      let bestDist = 95;
+      const ids = Object.keys(STATE.tracks);
+      for (let t = 0; t < ids.length; t++) {
+        const tid = ids[t];
+        if (activeIds[tid]) continue;
+        const tr = STATE.tracks[tid];
+        const dist = Math.hypot(cx - tr.cx, cy - tr.cy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestId = tid;
+        }
+      }
+
+      if (!bestId) {
+        bestId = String(STATE.nextTrackId++);
+        STATE.tracks[bestId] = {
+          id: bestId,
+          cls: thaiClass,
+          cx: cx,
+          cy: cy,
+          startX: cx,
+          startY: cy,
+          firstTs: now,
+          lastTs: now,
+          speedKmh: 0,
+          direction: '-',
+          trail: [[cx, cy]],
+          logged: false,
+          alertedSpeed: false,
+          alertedLoiter: false,
+          alertedWrongWay: false
+        };
+      } else {
+        const tr = STATE.tracks[bestId];
+        const stepPx = Math.hypot(cx - tr.cx, cy - tr.cy);
+        const stepDt = Math.max((now - tr.lastTs) / 1000, 0.03);
+        const instKmh = Math.min(((stepPx * metersPerPx) / stepDt) * 3.6, 180);
+        // Kalman-style smoothing
+        tr.speedKmh = stepPx < 2.2 ? tr.speedKmh * 0.6 : tr.speedKmh * 0.72 + instKmh * 0.28;
+        tr.cx = cx;
+        tr.cy = cy;
+        tr.lastTs = now;
+        tr.trail.push([cx, cy]);
+        if (tr.trail.length > 24) tr.trail.shift();
+
+        const dy = cy - tr.startY;
+        const dx = cx - tr.startX;
+        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 18) {
+          tr.direction = dy > 0 ? 'DOWN' : 'UP';
+        } else if (Math.abs(dx) > 18) {
+          tr.direction = dx > 0 ? 'RIGHT' : 'LEFT';
+        }
+      }
+
+      activeIds[bestId] = true;
+      const trackObj = STATE.tracks[bestId];
+      const inZone = isInsideCalZone(cx / w, cy / h);
+
+      if (STATE.showHeatmap) {
+        STATE.heatPoints.push([cx, cy]);
+        if (STATE.heatPoints.length > 220) STATE.heatPoints.shift();
+      }
+
+      let alertType = 'ปกติ';
+      const roundedSpd = Math.round(trackObj.speedKmh);
+
+      if (inZone && trackObj.cls !== 'คนเดินเท้า') {
+        if (roundedSpd > speedLimit && !trackObj.alertedSpeed) {
+          trackObj.alertedSpeed = true;
+          alertType = 'เร็วเกิน';
+          triggerAutoEvidence('เร็วเกิน', 'เร็วเกินกำหนด - ' + trackObj.cls + ' #' + bestId, trackObj.cls, bestId, roundedSpd);
+        }
+        if (expectedDir !== 'ANY' && trackObj.direction !== '-' && trackObj.direction !== expectedDir && !trackObj.alertedWrongWay) {
+          trackObj.alertedWrongWay = true;
+          alertType = 'ย้อนศร';
+          triggerAutoEvidence('ย้อนศร', 'วิ่งย้อนศร - ' + trackObj.cls + ' #' + bestId, trackObj.cls, bestId, roundedSpd);
+        }
+        if ((now - trackObj.firstTs) / 1000 >= loiterSec && roundedSpd < 4 && !trackObj.alertedLoiter) {
+          trackObj.alertedLoiter = true;
+          alertType = 'จอดแช่';
+          triggerAutoEvidence('จอดแช่', 'จอดแช่ในโซน - ' + trackObj.cls + ' #' + bestId, trackObj.cls, bestId, roundedSpd);
+        }
+
+        if (!trackObj.logged && (now - trackObj.firstTs) > 900) {
+          trackObj.logged = true;
+          const logRow = {
+            Timestamp: nowTimeStr(),
+            Vehicle_Type: trackObj.cls,
+            Track_ID: bestId,
+            Speed_KMH: roundedSpd,
+            Direction: trackObj.direction,
+            Plate_Text: '',
+            Alert_Type: alertType,
+            Source_Mode: STATE.sourceMode
+          };
+          STATE.logs.unshift(logRow);
+          STATE.pendingLogs.push({
+            timestamp: logRow.Timestamp,
+            vehicleType: logRow.Vehicle_Type,
+            trackId: bestId,
+            speedKmh: roundedSpd,
+            direction: logRow.Direction,
+            plateText: '',
+            alertType: alertType,
+            sourceMode: STATE.sourceMode
+          });
+          pushLiveFeed(trackObj.cls + ' #' + bestId + ' • ' + roundedSpd + ' km/h', alertType === 'ปกติ' ? '' : 'alert');
+          renderLogsTable();
+          if (STATE.pendingLogs.length >= 6) flushPendingLogs();
+        }
+      }
+
+      matched.push({ det: det, track: trackObj, inZone: inZone });
+    }
+
+    // ลบ track ที่หายไปเกิน 2.5 วินาที
+    const allIds = Object.keys(STATE.tracks);
+    for (let k = 0; k < allIds.length; k++) {
+      if (now - STATE.tracks[allIds[k]].lastTs > 2500) {
+        delete STATE.tracks[allIds[k]];
+      }
+    }
+
+    drawOverlay(matched, w, h);
+    updateKPIs();
+  }
+
+  function drawOverlay(matched, w, h) {
+    const canvas = el('overlayCanvas');
+    if (!canvas) return;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+
+    // วาดโซนปรับเทียบ (Calibration Zone)
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < STATE.calPoints.length; i++) {
+      const px = STATE.calPoints[i][0] * w;
+      const py = STATE.calPoints[i][1] * h;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = STATE.calibrateMode ? '#f59e0b' : 'rgba(6, 182, 212, 0.75)';
+    ctx.lineWidth = STATE.calibrateMode ? 3 : 2;
+    ctx.stroke();
+    ctx.fillStyle = STATE.calibrateMode ? 'rgba(245, 158, 11, 0.14)' : 'rgba(6, 182, 212, 0.08)';
+    ctx.fill();
+
+    if (STATE.calibrateMode) {
+      for (let p = 0; p < STATE.calPoints.length; p++) {
+        const hx = STATE.calPoints[p][0] * w;
+        const hy = STATE.calPoints[p][1] * h;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // วาด Heatmap
+    if (STATE.showHeatmap && STATE.heatPoints.length) {
+      ctx.save();
+      for (let hp = 0; hp < STATE.heatPoints.length; hp++) {
+        const pt = STATE.heatPoints[hp];
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], 16, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.12)';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // วาดกรอบรถ + Tracking ID + ความเร็ว + เส้นทาง
+    for (let m = 0; m < matched.length; m++) {
+      const item = matched[m];
+      const box = item.det.bbox;
+      const tr = item.track;
+      const spd = Math.round(tr.speedKmh);
+      const isOver = spd > Number(STATE.settings.speed_limit_kmh || 60);
+      const color = isOver ? '#f43f5e' : (item.inZone ? '#10b981' : '#38bdf8');
+
+      if (STATE.showTrails && tr.trail.length > 1) {
+        ctx.beginPath();
+        for (let t = 0; t < tr.trail.length; t++) {
+          if (t === 0) ctx.moveTo(tr.trail[t][0], tr.trail[t][1]);
+          else ctx.lineTo(tr.trail[t][0], tr.trail[t][1]);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(box[0], box[1], box[2], box[3]);
+
+      const label = '#' + tr.id + ' ' + tr.cls + ' ' + spd + ' km/h';
+      ctx.font = 'bold 13px sans-serif';
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = color;
+      ctx.fillRect(box[0], Math.max(0, box[1] - 22), tw, 20);
+      ctx.fillStyle = '#020617';
+      ctx.fillText(label, box[0] + 5, Math.max(14, box[1] - 7));
+    }
+  }
+
+  async function detectionLoop() {
+    if (!STATE.isRunning) return;
+    const video = el('videoEl');
+    if (video && video.readyState >= 2 && STATE.model) {
+      try {
+        const preds = await STATE.model.detect(video);
+        processDetections(preds, video.videoWidth || 640, video.videoHeight || 360);
+      } catch (e) {
+        console.error('detect error:', e);
+      }
+    }
+    STATE.rafId = requestAnimationFrame(detectionLoop);
+  }
+
+  async function startAI() {
+    const video = el('videoEl');
+    if (!video || (!video.srcObject && !video.src)) {
+      showToast('กรุณาเปิด "กล้องสด" หรือเลือก "วิเคราะห์คลิปวิดีโอ" ก่อนกด Start AI');
+      return;
+    }
+    setText('engineStatusText', 'กำลังโหลดโมเดล AI (TF.js COCO-SSD)...');
+    el('btnStartAI').disabled = true;
+    try {
+      if (!STATE.model) {
+        STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      }
+      STATE.isRunning = true;
+      el('btnStopAI').disabled = false;
+      setText('engineStatusText', 'AI กำลังทำงาน • ตรวจจับ 6 ประเภท • Kalman Smooth');
+      showToast('เริ่มระบบ Traffic AI Vision แล้ว');
+      detectionLoop();
+    } catch (e) {
+      el('btnStartAI').disabled = false;
+      setText('engineStatusText', 'โหลดโมเดล AI ไม่สำเร็จ');
+      showToast('โหลดโมเดลไม่สำเร็จ: ' + e.message);
+    }
+  }
+
+  function stopAI() {
+    STATE.isRunning = false;
+    if (STATE.rafId) cancelAnimationFrame(STATE.rafId);
+    flushPendingLogs();
+    el('btnStartAI').disabled = false;
+    el('btnStopAI').disabled = true;
+    setText('engineStatusText', 'หยุดระบบ AI ชั่วคราว');
+    updateKPIs();
+    showToast('หยุดการทำงานของ AI และซิงก์ข้อมูลแล้ว');
+  }
+
+  function runManualANPR() {
+    const imgBase64 = captureFrameBase64();
+    if (!imgBase64) {
+      showToast('ยังไม่มีภาพจากกล้องหรือคลิปวิดีโอ');
+      return;
+    }
+    showToast('กำลังส่งภาพให้ Gemini Vision อ่านป้ายทะเบียนไทย...');
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      showToast('โหมดพรีวิวไม่สามารถเรียก Gemini API ได้');
+      return;
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.ok) {
+          showToast(res && res.error ? res.error : 'อ่านป้ายทะเบียนไม่สำเร็จ');
+          if (res && res.code === 'NO_API_KEY') switchTab('rules');
+          return;
+        }
+        const d = res.data;
+        const msg = 'ANPR: ' + d.plateNumber + ' (' + d.province + ') • ' + d.vehicleType;
+        pushLiveFeed(msg, d.watchlistMatch !== 'ปกติ' ? 'watch' : '');
+        if (d.watchlistMatch !== 'ปกติ') {
+          playBeep(1180);
+          showToast('🚨 พบทะเบียนเป้าหมาย: ' + d.plateNumber + ' (' + d.watchlistMatch + ')');
+        } else {
+          showToast('อ่านทะเบียนสำเร็จ: ' + d.plateNumber + ' (' + d.modelUsed + ')');
+        }
+        refreshCameraList('');
+      loadBootstrap();
+      })
+      .withFailureHandler(function (err) {
+        showToast('ANPR Error: ' + err.message);
+      })
+      .runGeminiANPR({ imageBase64: imgBase64 });
+  }
+
+  function runManualSnapshot() {
+    const imgBase64 = captureFrameBase64();
+    if (!imgBase64) {
+      showToast('ยังไม่มีภาพจากกล้องหรือคลิปวิดีโอ');
+      return;
+    }
+    showToast('กำลังบันทึกภาพหลักฐานลง Google Drive & Sheet...');
+    triggerAutoEvidence('เฝ้าระวัง', 'บันทึกภาพหลักฐานด้วยตนเอง', 'ไม่ระบุ', '', 0);
+  }
+
+  function downloadCsvFile(targetType) {
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      showToast('ต้องใช้งานบน Google Apps Script เพื่อส่งออก CSV');
+      return;
+    }
+    showToast('กำลังสร้างไฟล์ CSV...');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.ok) {
+          showToast('ส่งออก CSV ไม่สำเร็จ');
+          return;
+        }
+        const blob = new Blob([res.data.csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.data.filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('ดาวน์โหลด ' + res.data.filename + ' แล้ว');
+      })
+      .exportReportCsv(targetType);
+  }
+
+  /* =========================================================
+   * CALIBRATION DRAG HANDLERS ON CANVAS
+   * ========================================================= */
+  function bindCanvasCalibration() {
+    const canvas = el('overlayCanvas');
+    if (!canvas) return;
+    canvas.addEventListener('pointerdown', function (e) {
+      if (!STATE.calibrateMode) return;
+      const rect = canvas.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width;
+      const ny = (e.clientY - rect.top) / rect.height;
+      let idx = -1;
+      let minD = 0.08;
+      for (let i = 0; i < STATE.calPoints.length; i++) {
+        const d = Math.hypot(nx - STATE.calPoints[i][0], ny - STATE.calPoints[i][1]);
+        if (d < minD) { minD = d; idx = i; }
+      }
+      STATE.dragPointIdx = idx;
+    });
+
+    canvas.addEventListener('pointermove', function (e) {
+      if (!STATE.calibrateMode || STATE.dragPointIdx < 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const nx = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / rect.height));
+      STATE.calPoints[STATE.dragPointIdx] = [Number(nx.toFixed(3)), Number(ny.toFixed(3))];
+      if (!STATE.isRunning) {
+        drawOverlay([], canvas.width || 640, canvas.height || 360);
+      }
+    });
+
+    window.addEventListener('pointerup', function () {
+      STATE.dragPointIdx = -1;
+    });
+  }
+
+  /* =========================================================
+   * PUBLIC NAMESPACE & BOOT
+   * ========================================================= */
+  window.__APP = {
+    switchTab: switchTab,
+    removeWatch: function (watchId) {
+      if (!confirm('ยืนยันลบทะเบียนเฝ้าระวังนี้?')) return;
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          STATE.watchlist = STATE.watchlist.filter(function (w) { return w.Watch_ID !== watchId; });
+          renderWatchlist();
+          showToast('ลบทะเบียนเฝ้าระวังแล้ว');
+        })
+        .deleteWatchlistItem(watchId);
+    }
+  };
+
+  function bindEvents() {
+    const navBtns = document.querySelectorAll('.nav-item');
+    for (let i = 0; i < navBtns.length; i++) {
+      navBtns[i].addEventListener('click', function () {
+        switchTab(this.getAttribute('data-tab'));
+      });
+    }
+
+    onId('btnCameraLive', 'click', startCamera);
+    onId('cameraSelect', 'change', function () { if (STATE.stream || this.value) startCamera(); });
+    onId('photoFileInput', 'change', handleMobilePhotoCapture);
+    onId('videoFileInput', 'change', handleVideoUpload);
+    onId('btnStartAI', 'click', startAI);
+    onId('btnStopAI', 'click', stopAI);
+    onId('btnCaptureANPR', 'click', runManualANPR);
+    onId('btnManualSnap', 'click', runManualSnapshot);
+    onId('btnSyncNow', 'click', flushPendingLogs);
+
+    onId('togFacing', 'click', function () {
+      STATE.facingMode = STATE.facingMode === 'environment' ? 'user' : 'environment';
+      this.textContent = STATE.facingMode === 'environment' ? 'กล้องหลัง' : 'กล้องหน้า';
+      if (STATE.stream) startCamera();
+    });
+    onId('togTrails', 'click', function () {
+      STATE.showTrails = !STATE.showTrails;
+      this.classList.toggle('on', STATE.showTrails);
+    });
+    onId('togHeatmap', 'click', function () {
+      STATE.showHeatmap = !STATE.showHeatmap;
+      this.classList.toggle('on', STATE.showHeatmap);
+    });
+    onId('togSound', 'click', function () {
+      STATE.soundOn = !STATE.soundOn;
+      this.classList.toggle('on', STATE.soundOn);
+    });
+    onId('togCalibrate', 'click', function () {
+      STATE.calibrateMode = !STATE.calibrateMode;
+      this.classList.toggle('on', STATE.calibrateMode);
+      showToast(STATE.calibrateMode ? 'ลากจุดสีส้มบนหน้าจอเพื่อปรับโซนวัดความเร็ว' : 'ปิดโหมดปรับจุดแล้ว');
+    });
+
+    onId('btnAddWatch', 'click', function () {
+      const plate = el('watchPlateInput') ? el('watchPlateInput').value.trim() : '';
+      const cat = el('watchCatInput') ? el('watchCatInput').value : 'เฝ้าระวัง';
+      const note = el('watchNoteInput') ? el('watchNoteInput').value.trim() : '';
+      if (!plate) { showToast('กรุณากรอกเลขทะเบียนรถ'); return; }
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok) {
+            STATE.watchlist.unshift(res.data);
+            renderWatchlist();
+            if (el('watchPlateInput')) el('watchPlateInput').value = '';
+            if (el('watchNoteInput')) el('watchNoteInput').value = '';
+            showToast('เพิ่มทะเบียนเฝ้าระวังลง Google Sheets แล้ว');
+          }
+        })
+        .addWatchlistItem({ plateNumber: plate, category: cat, note: note });
+    });
+
+    const filterBtns = document.querySelectorAll('#eventFilterBar .chip-btn');
+    for (let f = 0; f < filterBtns.length; f++) {
+      filterBtns[f].addEventListener('click', function () {
+        for (let x = 0; x < filterBtns.length; x++) filterBtns[x].classList.remove('on');
+        this.classList.add('on');
+        STATE.activeEventFilter = this.getAttribute('data-cat') || 'ทั้งหมด';
+        renderEvents();
+      });
+    }
+
+    onId('btnClearEvents', 'click', function () {
+      if (!confirm('ยืนยันล้างรายการภาพหลักฐานทั้งหมดในชีต Evidence_Events?')) return;
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          STATE.events = [];
+          renderEvents();
+          updateKPIs();
+          showToast('ล้างรายการหลักฐานทั้งหมดแล้ว');
+        })
+        .clearAllEvidenceEvents();
+    });
+
+    onId('btnPrintPdf', 'click', function () { window.print(); });
+    onId('btnExportLogsCsv', 'click', function () { downloadCsvFile('logs'); });
+    onId('btnExportPlatesCsv', 'click', function () { downloadCsvFile('plates'); });
+    onId('btnExportEventsCsv', 'click', function () { downloadCsvFile('events'); });
+    onId('btnRefreshData', 'click', loadBootstrap);
+
+    onId('btnSaveSettings', 'click', function () {
+      const payload = {
+        speed_limit_kmh: el('setSpeedLimit') ? el('setSpeedLimit').value : '60',
+        zone_length_m: el('setZoneLength') ? el('setZoneLength').value : '25',
+        loiter_seconds: el('setLoiterSec') ? el('setLoiterSec').value : '10',
+        expected_direction: el('setExpectedDir') ? el('setExpectedDir').value : 'ANY',
+        drive_folder_id: el('setDriveFolder') ? el('setDriveFolder').value.trim() : '',
+        calibration_points: JSON.stringify(STATE.calPoints)
+      };
+      STATE.settings = Object.assign(STATE.settings, payload);
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok) showToast('บันทึกการตั้งค่าลง Google Sheets เรียบร้อย');
+        })
+        .saveSettings(payload);
+    });
+
+    onId('btnSaveApiKey', 'click', function () {
+      const key = el('geminiApiKeyInput') ? el('geminiApiKeyInput').value.trim() : '';
+      if (!key) { showToast('กรุณาวาง Gemini API Key'); return; }
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok) {
+            if (el('geminiApiKeyInput')) el('geminiApiKeyInput').value = '';
+            const b = el('geminiKeyBadge');
+            if (b) { b.textContent = 'เชื่อมต่อ Gemini ANPR แล้ว'; b.className = 'badge badge-ok'; }
+            showToast('บันทึก Gemini API Key สำเร็จ');
+          }
+        })
+        .saveGeminiApiKey(key);
+    });
+
+    onId('btnClearApiKey', 'click', function () {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          const b = el('geminiKeyBadge');
+          if (b) { b.textContent = 'ยังไม่ได้ตั้งค่า Key'; b.className = 'badge badge-warn'; }
+          showToast('ล้าง Gemini API Key แล้ว');
+        })
+        .saveGeminiApiKey('');
+    });
+
+    bindCanvasCalibration();
+  }
+
+  function boot() {
+    try {
+      bindEvents();
+      updateKPIs();
+      loadBootstrap();
+    } catch (e) {
+      console.error('boot error:', e);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+
+</body>
+</html>
