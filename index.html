@@ -332,6 +332,8 @@
       border-radius: 10px;
       overflow: hidden;
       aspect-ratio: 16 / 9;
+      width: 100%;
+      max-height: 74vh;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -344,7 +346,7 @@
       inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover;
     }
 
     .stage-placeholder {
@@ -564,6 +566,7 @@
       .topbar-actions { width: 100%; gap: 6px; }
       .topbar-actions .btn { padding: 6px 10px; font-size: 11.5px; }
       .content-area { padding: 12px 12px 84px; gap: 12px; }
+      .stage-wrap { aspect-ratio: 3 / 4; max-height: 68vh; }
       .kpi-card { padding: 10px 12px; }
       .kpi-value { font-size: 18px; }
       .sidebar {
@@ -1102,6 +1105,21 @@
     person: 'คนเดินเท้า'
   };
 
+  const CLASS_MIN_SCORE = {
+    motorcycle: 0.24,
+    bicycle: 0.26,
+    car: 0.34,
+    truck: 0.34,
+    bus: 0.34,
+    person: 0.48
+  };
+
+  function syncStageAspect(w, h) {
+    const wrap = el('stageWrap');
+    if (!wrap || !w || !h) return;
+    wrap.style.aspectRatio = w + ' / ' + h;
+  }
+
   function el(id) {
     return document.getElementById(id);
   }
@@ -1550,6 +1568,8 @@
         // ignore autoplay warning
       }
       if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+      video.onloadedmetadata = function () { syncStageAspect(video.videoWidth, video.videoHeight); };
+      if (video.videoWidth && video.videoHeight) syncStageAspect(video.videoWidth, video.videoHeight);
       const activeTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
       const activeId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : '';
       await refreshCameraList(activeId);
@@ -1590,6 +1610,7 @@
     video.srcObject = null;
     video.src = objUrl;
     video.loop = true;
+    video.onloadedmetadata = function () { syncStageAspect(video.videoWidth, video.videoHeight); };
     video.play();
     if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
     showToast('โหลดคลิปวิดีโอแล้ว กด Start AI เพื่อวิเคราะห์');
@@ -1634,17 +1655,18 @@
     const objUrl = URL.createObjectURL(file);
     photo.onload = async function () {
       photo.style.display = 'block';
+      syncStageAspect(photo.naturalWidth, photo.naturalHeight);
       if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
       setText('engineStatusText', 'กำลังวิเคราะห์ภาพจากกล้องมือถือด้วย AI...');
       showToast('กำลังตรวจจับรถในภาพ...');
       try {
         if (!STATE.model) {
-          STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+          try { STATE.model = await cocoSsd.load({ base: 'mobilenet_v2' }); } catch (mErr) { STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); }
         }
-        const preds = await STATE.model.detect(photo);
+        const preds = await STATE.model.detect(photo, 30, 0.22);
         const w = photo.naturalWidth || 640;
         const h = photo.naturalHeight || 480;
-        const valid = preds.filter(function (p) { return CLASS_MAP[p.class] && p.score >= 0.35; });
+        const valid = preds.filter(function (p) { const minSc = CLASS_MIN_SCORE[p.class]; return CLASS_MAP[p.class] && minSc !== undefined && p.score >= minSc; });
         STATE.objectsInFrame = valid.length;
         const matched = valid.map(function (det, idx) {
           return {
@@ -1725,7 +1747,8 @@
     const valid = [];
     for (let i = 0; i < preds.length; i++) {
       const p = preds[i];
-      if (CLASS_MAP[p.class] && p.score >= 0.42) {
+      const minSc = CLASS_MIN_SCORE[p.class];
+      if (CLASS_MAP[p.class] && minSc !== undefined && p.score >= minSc) {
         valid.push(p);
       }
     }
@@ -1752,7 +1775,7 @@
       const thaiClass = CLASS_MAP[det.class];
 
       let bestId = null;
-      let bestDist = 95;
+      let bestDist = 130;
       const ids = Object.keys(STATE.tracks);
       for (let t = 0; t < ids.length; t++) {
         const tid = ids[t];
@@ -1835,7 +1858,7 @@
           triggerAutoEvidence('จอดแช่', 'จอดแช่ในโซน - ' + trackObj.cls + ' #' + bestId, trackObj.cls, bestId, roundedSpd);
         }
 
-        if (!trackObj.logged && (now - trackObj.firstTs) > 900) {
+        if (!trackObj.logged && (now - trackObj.firstTs) > 450) {
           trackObj.logged = true;
           const logRow = {
             Timestamp: nowTimeStr(),
@@ -1972,7 +1995,7 @@
     const video = el('videoEl');
     if (video && video.readyState >= 2 && STATE.model) {
       try {
-        const preds = await STATE.model.detect(video);
+        const preds = await STATE.model.detect(video, 30, 0.22);
         processDetections(preds, video.videoWidth || 640, video.videoHeight || 360);
       } catch (e) {
         console.error('detect error:', e);
@@ -1991,7 +2014,7 @@
     el('btnStartAI').disabled = true;
     try {
       if (!STATE.model) {
-        STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        try { STATE.model = await cocoSsd.load({ base: 'mobilenet_v2' }); } catch (mErr) { STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); }
       }
       STATE.isRunning = true;
       el('btnStopAI').disabled = false;
